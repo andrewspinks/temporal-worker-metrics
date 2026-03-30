@@ -4831,7 +4831,7 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "Temporal Cloud External Metrics",
+  "title": "Temporal Cloud External Metrics (v1 OpenMetrics)",
   "uid": "fexoud2w07gn4c",
   "version": 8,
   "weekStart": ""
