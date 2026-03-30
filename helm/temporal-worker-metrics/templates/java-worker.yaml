@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: java-worker
+spec:
+  replicas: {{ .Values.javaWorker.replicas }}
+  selector:
+    matchLabels:
+      app: java-worker
+  template:
+    metadata:
+      labels:
+        app: java-worker
+    spec:
+      containers:
+      - name: java-worker
+        image: {{ .Values.javaWorker.image }}:{{ .Values.javaWorker.tag }}
+        imagePullPolicy: IfNotPresent
+        args: ["worker"]
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
+        - name: METRICS_PORT
+          value: {{ .Values.javaWorker.port | quote }}
+        - name: MAX_CONCURRENT_WORKFLOW_TASKS
+          value: {{ .Values.javaWorker.maxConcurrentWorkflowTasks | quote }}
+        - name: MAX_CONCURRENT_ACTIVITY_TASKS
+          value: {{ .Values.javaWorker.maxConcurrentActivityTasks | quote }}
+        - name: MAX_SIGNALS_PER_RUN
+          value: {{ .Values.javaWorker.maxSignalsPerRun | quote }}
+        - name: JAVA_OPTS
+          value: {{ .Values.javaWorker.javaOpts | quote }}
+        ports:
+        - containerPort: {{ .Values.javaWorker.port }}
+        resources:
+          requests:
+            memory: {{ .Values.javaWorker.memoryRequest | quote }}
+            cpu: {{ .Values.javaWorker.cpuRequest | quote }}
+          limits:
+            memory: {{ .Values.javaWorker.memoryLimit | quote }}
+            cpu: {{ .Values.javaWorker.cpuLimit | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: java-worker
+spec:
+  selector:
+    app: java-worker
+  ports:
+  - port: {{ .Values.javaWorker.port }}
+    targetPort: {{ .Values.javaWorker.port }}
+  type: ClusterIP
+{{- if .Values.javaStarter.enabled }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: java-starter
+spec:
+  completionMode: Indexed
+  completions: {{ .Values.javaStarter.completions | default 10 }}
+  parallelism: {{ .Values.javaStarter.parallelism | default 10 }}
+  backoffLimit: {{ mul (.Values.javaStarter.completions | default 10) 3 }}
+  template:
+    metadata:
+      labels:
+        app: java-starter
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: java-starter
+        image: {{ .Values.javaStarter.image }}:{{ .Values.javaStarter.tag }}
+        imagePullPolicy: IfNotPresent
+        args: ["starter"]
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
+        - name: WORKFLOW_ID_PREFIX
+          value: {{ .Values.javaStarter.workflowIdPrefix | default "signal-aggregator" | quote }}
+        - name: SIGNAL_COUNT
+          value: {{ .Values.javaStarter.signalCount | quote }}
+        - name: SEND_COMPLETE
+          value: {{ .Values.javaStarter.sendComplete | quote }}
+        - name: SIGNAL_PREFIX
+          value: {{ .Values.javaStarter.signalPrefix | quote }}
+{{- end }}

@@ -1,3 +1,7 @@
+temporal:
+  host: "andy-spinks-test.a2dd6.tmprl.cloud:7233"
+  namespace: "andy-spinks-test.a2dd6"
+
 worker:
   image: worker
   tag: latest
@@ -5,11 +9,39 @@ worker:
   port: 8079
 
 starter:
-  enabled: false  # Set to true to launch starter jobs
+  enabled: false # Set to true to launch starter jobs
   image: starter
   tag: latest
   completions: 100
   parallelism: 100
+
+javaWorker:
+  image: java-signal-aggregator
+  tag: latest
+  replicas: 1
+  port: 8080
+  # Worker tuning — change these to observe memory/throughput effects
+  maxConcurrentWorkflowTasks: 20
+  maxConcurrentActivityTasks: 10
+  maxSignalsPerRun: 50 # triggers continue-as-new to bound history size
+  # JVM tuning — lower maxHeap to stress test GC pressure
+  javaOpts: "-Xms64m -Xmx256m -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
+  # Resource limits for the pod
+  memoryRequest: "128Mi"
+  memoryLimit: "256Mi"
+  cpuRequest: "100m"
+  cpuLimit: "500m"
+
+javaStarter:
+  enabled: false
+  image: java-signal-aggregator
+  tag: latest
+  completions: 2000 # number of workflows to create/re-signal
+  parallelism: 10 # max concurrent starter pods (keep low for kind clusters)
+  workflowIdPrefix: "signal-aggregator" # workflows named signal-aggregator-0, -1, ...
+  signalCount: 20 # number of addValue signals per workflow per run
+  sendComplete: "false" # set to "true" to complete the workflows after signals
+  signalPrefix: "signal"
 
 prometheus:
   image: prom/prometheus

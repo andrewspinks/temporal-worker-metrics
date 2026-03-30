@@ -148,3 +148,6 @@ Dashboard subtree:
 ```bash
 git subtree add --prefix=dashboards https://github.com/temporalio/dashboards.git master --squash
 ```
+
+
+**NB:** cloud metrics need to be configured with an api key for a service account with the 'Metrics Read-Only' role. A different api key to the workers connecting to temporal cloud.
