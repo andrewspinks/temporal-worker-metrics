@@ -4,8 +4,9 @@ import (
 	"crypto/tls"
 	"flag"
 	"fmt"
-	"go.temporal.io/sdk/client"
 	"os"
+
+	"go.temporal.io/sdk/client"
 )
 
 // ParseClientOptionFlags parses the given arguments into client options. In
@@ -22,6 +23,17 @@ func ParseClientOptionFlags(args []string) (client.Options, error) {
 		return client.Options{}, fmt.Errorf("failed parsing args: %w", err)
 	}
 
+	// Env vars override defaults (but not explicit flags)
+	if *targetHost == "localhost:7233" {
+		if envHost := os.Getenv("TEMPORAL_HOST"); envHost != "" {
+			*targetHost = envHost
+		}
+	}
+	if *namespace == "default" {
+		if envNs := os.Getenv("TEMPORAL_NAMESPACE"); envNs != "" {
+			*namespace = envNs
+		}
+	}
 	if *apiKey == "" {
 		*apiKey = os.Getenv("TEMPORAL_CLIENT_API_KEY")
 	}

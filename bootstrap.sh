@@ -3,17 +3,14 @@ set -e
 
 echo "🚀 Starting Temporal Worker Metrics Bootstrap"
 
-# Check if API key file exists
-API_KEY_FILE="temporal-certs/api_key_metrics"
-if [ ! -f "$API_KEY_FILE" ]; then
-    echo "❌ Error: API key file not found at $API_KEY_FILE"
-    echo "Please create the file with your Temporal Cloud API key"
+# Load env vars
+if [ ! -f ".env" ]; then
+    echo "❌ Error: .env file not found"
+    echo "Please create .env with TEMPORAL_HOST, TEMPORAL_NAMESPACE, and TEMPORAL_API_KEY"
     exit 1
 fi
-
-# Read API key
-API_KEY=$(cat "$API_KEY_FILE")
-echo "✅ API key loaded from $API_KEY_FILE"
+source .env
+echo "✅ Environment loaded from .env"
 
 # Create kind cluster
 echo "📦 Creating kind cluster..."
@@ -24,19 +21,29 @@ echo "✅ Kind cluster created"
 echo "🔨 Building Docker images..."
 docker build -t worker:latest -f golang/Dockerfile.worker golang/
 docker build -t starter:latest -f golang/Dockerfile.starter golang/
+docker build -t java-signal-aggregator:latest -f java/signal-aggregator/Dockerfile java/signal-aggregator/
 echo "✅ Docker images built"
 
 # Load images into kind
 echo "📤 Loading images into kind cluster..."
 kind load docker-image worker:latest
 kind load docker-image starter:latest
+kind load docker-image java-signal-aggregator:latest
 echo "✅ Images loaded into kind"
+
+# Create secrets
+kubectl delete secret temporal-api-key -n default --ignore-not-found
+kubectl create secret generic temporal-api-key --from-literal=api-key="$TEMPORAL_API_KEY" -n default
+kubectl delete secret temporal-metrics-api-key -n default --ignore-not-found
+kubectl create secret generic temporal-metrics-api-key --from-file=api-key-metrics=temporal-certs/api_key_metrics -n default
+echo "✅ Secrets created"
 
 # Deploy with Helm (without starters initially)
 echo "⚙️  Deploying with Helm..."
 helm upgrade --install temporal-worker-metrics ./helm/temporal-worker-metrics \
     --namespace default \
-    --set-string prometheus.apiKey="$API_KEY" \
+    --set temporal.host="$TEMPORAL_HOST" \
+    --set temporal.namespace="$TEMPORAL_NAMESPACE" \
     --set starter.enabled=false
 echo "✅ Helm deployment complete"
 
@@ -65,7 +72,6 @@ echo ""
 echo "🌐 Access URLs:"
 echo "  - Grafana:    http://localhost:30030 (admin/admin)"
 echo "  - Prometheus: http://localhost:30090"
-echo "  - Temporal:   http://localhost:30233"
 echo ""
 
 # Ask user if they want to launch starters
@@ -76,12 +82,13 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo "🚀 Launching starters..."
     helm upgrade --install temporal-worker-metrics ./helm/temporal-worker-metrics \
         --namespace default \
-        --set-string prometheus.apiKey="$API_KEY" \
+        --set temporal.host="$TEMPORAL_HOST" \
+        --set temporal.namespace="$TEMPORAL_NAMESPACE" \
         --set starter.enabled=true
     echo "✅ Starters launched"
 else
     echo "⏸️  Starters not launched. You can manually start them later with:"
-    echo "   helm upgrade --install temporal-worker-metrics ./helm/temporal-worker-metrics --namespace default --set-string prometheus.apiKey=\"\$(cat temporal-certs/api_key_metrics)\" --set starter.enabled=true"
+    echo "   ./redeploy-and-run-starter.sh"
 fi
 
 echo ""

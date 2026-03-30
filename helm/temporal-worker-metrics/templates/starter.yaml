@@ -4,8 +4,8 @@ kind: Job
 metadata:
   name: starter
 spec:
-  completions: {{ .Values.starter.completions | default 100 }}
-  parallelism: {{ .Values.starter.parallelism | default 100 }}
+  completions: {{ .Values.starter.completions | default 10 }}
+  parallelism: {{ .Values.starter.parallelism | default 10 }}
   backoffLimit: 50
   template:
     metadata:
@@ -17,6 +17,14 @@ spec:
       - name: starter
         image: {{ .Values.starter.image }}:{{ .Values.starter.tag }}
         imagePullPolicy: IfNotPresent
-        args:
-        - "-target-host=temporal:7233"
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
 {{- end }}

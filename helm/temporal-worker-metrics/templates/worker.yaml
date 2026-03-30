@@ -16,8 +16,16 @@ spec:
       - name: worker
         image: {{ .Values.worker.image }}:{{ .Values.worker.tag }}
         imagePullPolicy: IfNotPresent
-        args:
-        - "-target-host=temporal:7233"
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
         ports:
         - containerPort: {{ .Values.worker.port }}
 ---

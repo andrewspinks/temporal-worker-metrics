@@ -66,16 +66,16 @@ spec:
         - name: config
           mountPath: /etc/prometheus/prometheus.yml
           subPath: prometheus.yml
-        - name: api-key
+        - name: metrics-api-key
           mountPath: /etc/prometheus/api_key_metrics
-          subPath: api_key
+          subPath: api-key-metrics
       volumes:
       - name: config
         configMap:
           name: prometheus-config
-      - name: api-key
+      - name: metrics-api-key
         secret:
-          secretName: temporal-api-key
+          secretName: temporal-metrics-api-key
 ---
 apiVersion: v1
 kind: Service
