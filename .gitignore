@@ -6,3 +6,6 @@ terraform.tfstate.backup
 temporal-certs/
 .env
 .gradle
+
+node_modules/
+dist/

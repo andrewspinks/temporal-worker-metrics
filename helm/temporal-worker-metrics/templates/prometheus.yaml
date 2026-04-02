@@ -13,6 +13,10 @@ data:
         scrape_interval: 1s
         static_configs:
           - targets: ['java-worker:{{ .Values.javaWorker.port }}']
+      - job_name: 'ts-worker'
+        scrape_interval: 1s
+        static_configs:
+          - targets: ['ts-worker:{{ .Values.tsWorker.port }}']
       - job_name: 'kubernetes-cadvisor'
         scrape_interval: 15s
         scheme: https

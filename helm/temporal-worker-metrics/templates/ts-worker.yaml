@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ts-worker
+spec:
+  replicas: {{ .Values.tsWorker.replicas }}
+  selector:
+    matchLabels:
+      app: ts-worker
+  template:
+    metadata:
+      labels:
+        app: ts-worker
+    spec:
+      containers:
+      - name: ts-worker
+        image: {{ .Values.tsWorker.image }}:{{ .Values.tsWorker.tag }}
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
+        - name: METRICS_PORT
+          value: {{ .Values.tsWorker.port | quote }}
+        - name: TASK_QUEUE
+          value: {{ .Values.tsWorker.taskQueue | default "stress-worker" | quote }}
+        - name: STRESS_TARGET
+          value: {{ .Values.tsWorker.stressTarget | quote }}
+        - name: STRESS_TYPE
+          value: {{ .Values.tsWorker.stressType | quote }}
+        - name: STRESS_DURATION_MS
+          value: {{ .Values.tsWorker.stressDurationMs | quote }}
+        - name: STRESS_MEMORY_MB
+          value: {{ .Values.tsWorker.stressMemoryMb | quote }}
+        ports:
+        - containerPort: {{ .Values.tsWorker.port }}
+        resources:
+          requests:
+            memory: {{ .Values.tsWorker.memoryRequest | quote }}
+            cpu: {{ .Values.tsWorker.cpuRequest | quote }}
+          limits:
+            memory: {{ .Values.tsWorker.memoryLimit | quote }}
+            cpu: {{ .Values.tsWorker.cpuLimit | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ts-worker
+spec:
+  selector:
+    app: ts-worker
+  ports:
+  - port: {{ .Values.tsWorker.port }}
+    targetPort: {{ .Values.tsWorker.port }}
+  type: ClusterIP
+{{- if .Values.tsStarter.enabled }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ts-starter
+spec:
+  completionMode: Indexed
+  completions: {{ .Values.tsStarter.completions | default 10 }}
+  parallelism: {{ .Values.tsStarter.parallelism | default 5 }}
+  backoffLimit: {{ mul (.Values.tsStarter.completions | default 10) 3 }}
+  template:
+    metadata:
+      labels:
+        app: ts-starter
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: ts-starter
+        image: {{ .Values.tsStarter.image }}:{{ .Values.tsStarter.tag }}
+        imagePullPolicy: IfNotPresent
+        args: ["dist/starter.js"]
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
+        - name: TASK_QUEUE
+          value: {{ .Values.tsWorker.taskQueue | default "stress-worker" | quote }}
+        - name: STRESS_TARGET
+          value: {{ .Values.tsWorker.stressTarget | quote }}
+        - name: STRESS_TYPE
+          value: {{ .Values.tsWorker.stressType | quote }}
+        - name: STRESS_DURATION_MS
+          value: {{ .Values.tsWorker.stressDurationMs | quote }}
+        - name: STRESS_MEMORY_MB
+          value: {{ .Values.tsWorker.stressMemoryMb | quote }}
+{{- end }}

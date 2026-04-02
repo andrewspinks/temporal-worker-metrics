@@ -43,6 +43,29 @@ javaStarter:
   sendComplete: "false" # set to "true" to complete the workflows after signals
   signalPrefix: "signal"
 
+tsWorker:
+  image: ts-stress-worker
+  tag: latest
+  replicas: 1
+  port: 9464
+  taskQueue: "stress-worker"
+  # Stress simulation — set target + type to exercise CPU/memory in specific contexts
+  stressTarget: "local_activity" # "activity" | "local_activity" | "workflow" | "none"
+  stressType: "cpu" # "cpu" | "memory" | "none"
+  stressDurationMs: "5000"
+  stressMemoryMb: "100"
+  memoryRequest: "128Mi"
+  memoryLimit: "512Mi"
+  cpuRequest: "100m"
+  cpuLimit: "500m"
+
+tsStarter:
+  enabled: false
+  image: ts-stress-worker
+  tag: latest
+  completions: 100
+  parallelism: 10
+
 prometheus:
   image: prom/prometheus
   tag: latest
