@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ts-autoscale-worker
+description: TypeScript stress worker with temporal-worker-controller autoscaling
+type: application
+version: 0.1.0
+appVersion: "1.0"

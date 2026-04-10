@@ -1,0 +1,35 @@
+temporal:
+  host: "" # Set via --set or .env
+  namespace: ""
+
+worker:
+  image: ts-stress-worker
+  tag: latest
+  port: 9464
+  taskQueue: "stress-worker"
+  stressTarget: "local_activity" # "activity" | "local_activity" | "workflow" | "none"
+  stressType: "cpu" # "cpu" | "memory" | "none"
+  stressDurationMs: "5000"
+  stressMemoryMb: "100"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 10
+  slotUtilizationTarget: "750m" # 0.75 utilization — scale-down guard
+  backlogTarget: "1" # avg backlog per replica — scale-up trigger
+
+grafana:
+  port: 3000
+  adminPassword: admin
+
+starter:
+  enabled: false
+  completions: 100
+  parallelism: 20

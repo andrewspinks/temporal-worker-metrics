@@ -1,0 +1,53 @@
+apiVersion: temporal.io/v1alpha1
+kind: TemporalWorkerDeployment
+metadata:
+  name: ts-autoscale-worker
+spec:
+  workerOptions:
+    connectionRef:
+      name: temporal-cloud
+    temporalNamespace: {{ .Values.temporal.namespace | quote }}
+  rollout:
+    strategy: AllAtOnce
+  sunset:
+    scaledownDelay: 30m
+    deleteDelay: 2h
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: worker-metrics
+    spec:
+      containers:
+      - name: worker
+        image: {{ .Values.worker.image }}:{{ .Values.worker.tag }}
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: metrics
+          containerPort: {{ .Values.worker.port }}
+        env:
+        # TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_DEPLOYMENT_NAME, and
+        # TEMPORAL_WORKER_BUILD_ID are injected automatically by the controller.
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
+        - name: METRICS_PORT
+          value: {{ .Values.worker.port | quote }}
+        - name: TASK_QUEUE
+          value: {{ .Values.worker.taskQueue | quote }}
+        - name: STRESS_TARGET
+          value: {{ .Values.worker.stressTarget | quote }}
+        - name: STRESS_TYPE
+          value: {{ .Values.worker.stressType | quote }}
+        - name: STRESS_DURATION_MS
+          value: {{ .Values.worker.stressDurationMs | quote }}
+        - name: STRESS_MEMORY_MB
+          value: {{ .Values.worker.stressMemoryMb | quote }}
+        resources:
+          requests:
+            memory: {{ .Values.worker.resources.requests.memory | quote }}
+            cpu: {{ .Values.worker.resources.requests.cpu | quote }}
+          limits:
+            memory: {{ .Values.worker.resources.limits.memory | quote }}
+            cpu: {{ .Values.worker.resources.limits.cpu | quote }}

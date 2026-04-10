@@ -1,4 +1,9 @@
-import { NativeConnection, Runtime, Worker } from "@temporalio/worker";
+import {
+  NativeConnection,
+  Runtime,
+  Worker,
+  ResourceBasedTunerOptions,
+} from "@temporalio/worker";
 import path from "path";
 import * as activities from "./activities";
 import { config } from "./config";
@@ -26,15 +31,38 @@ async function main() {
   }
 
   const connection = await NativeConnection.connect(connectionOptions);
+  // const resourceBasedTunerOptions: ResourceBasedTunerOptions = {
+  //   targetMemoryUsage: 0.8,
+  //   targetCpuUsage: 0.5,
+  // };
 
-  const worker = await Worker.create({
+  const workerOptions: Parameters<typeof Worker.create>[0] = {
     connection,
     namespace: config.temporalNamespace,
     workflowsPath: require.resolve("./workflows"),
     activities,
     taskQueue: config.taskQueue,
-    maxConcurrentWorkflowTaskExecutions: 2,
-  });
+    // tuner: { tunerOptions: resourceBasedTunerOptions },
+    // maxConcurrentWorkflowTaskExecutions: 2,
+  };
+
+  // When the temporal-worker-controller injects deployment name and build ID,
+  // register as a versioned worker so Temporal Cloud tracks per-version metrics.
+  if (config.deploymentName && config.buildId) {
+    workerOptions.workerDeploymentOptions = {
+      version: {
+        deploymentName: config.deploymentName,
+        buildId: config.buildId,
+      },
+      useWorkerVersioning: true,
+      defaultVersioningBehavior: "AUTO_UPGRADE",
+    };
+    console.log(
+      `Worker versioning enabled: ${config.deploymentName}/${config.buildId}`,
+    );
+  }
+
+  const worker = await Worker.create(workerOptions);
 
   console.log(`Worker started on task queue: ${config.taskQueue}`);
   console.log(

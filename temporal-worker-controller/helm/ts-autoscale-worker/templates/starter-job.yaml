@@ -1,0 +1,45 @@
+{{- if .Values.starter.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ts-starter
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  completionMode: Indexed
+  completions: {{ .Values.starter.completions | default 100 }}
+  parallelism: {{ .Values.starter.parallelism | default 10 }}
+  backoffLimit: {{ mul (.Values.starter.completions | default 100) 3 }}
+  template:
+    metadata:
+      labels:
+        app: ts-starter
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: ts-starter
+        image: {{ .Values.worker.image }}:{{ .Values.worker.tag }}
+        imagePullPolicy: IfNotPresent
+        args: ["dist/starter.js"]
+        env:
+        - name: TEMPORAL_HOST
+          value: {{ .Values.temporal.host | quote }}
+        - name: TEMPORAL_NAMESPACE
+          value: {{ .Values.temporal.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: temporal-api-key
+              key: api-key
+        - name: TASK_QUEUE
+          value: {{ .Values.worker.taskQueue | quote }}
+        - name: STRESS_TARGET
+          value: {{ .Values.worker.stressTarget | quote }}
+        - name: STRESS_TYPE
+          value: {{ .Values.worker.stressType | quote }}
+        - name: STRESS_DURATION_MS
+          value: {{ .Values.worker.stressDurationMs | quote }}
+        - name: STRESS_MEMORY_MB
+          value: {{ .Values.worker.stressMemoryMb | quote }}
+{{- end }}

@@ -1,0 +1,32 @@
+# prometheus-adapter values — exposes recording rules as external metrics for the HPA.
+# Based on the temporal-worker-controller demo configuration.
+
+prometheus:
+  url: http://prometheus-kube-prometheus-prometheus.monitoring.svc
+  port: 9090
+
+rules:
+  default: false
+  external:
+    # Slot utilization per worker version (0–1 range).
+    # Used as a scale-down guard: HPA avoids shrinking while slots are still busy.
+    # cluster-scoped so HPAs in any namespace can consume it.
+    - seriesQuery: 'temporal_slot_utilization{}'
+      metricsQuery: 'avg(<<.Series>>{<<.LabelMatchers>>})'
+      name:
+        as: "temporal_slot_utilization"
+      resources:
+        namespaced: false
+
+    # Approximate backlog count per worker version (from Temporal Cloud).
+    # Used as a scale-up trigger: HPA adds replicas when pending tasks exceed target.
+    # cluster-scoped so HPAs in any namespace can consume it.
+    - seriesQuery: 'temporal_backlog_count_by_version{}'
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>})'
+      name:
+        as: "temporal_backlog_count_by_version"
+      resources:
+        namespaced: false
+
+# Must be greater than the Prometheus scrape interval.
+metricsRelistInterval: 15s

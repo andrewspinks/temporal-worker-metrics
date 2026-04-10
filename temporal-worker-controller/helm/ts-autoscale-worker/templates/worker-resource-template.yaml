@@ -1,0 +1,48 @@
+apiVersion: temporal.io/v1alpha1
+kind: WorkerResourceTemplate
+metadata:
+  name: ts-autoscale-worker
+spec:
+  temporalWorkerDeploymentRef:
+    name: ts-autoscale-worker
+  template:
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    spec:
+      scaleTargetRef: {}
+      minReplicas: {{ .Values.autoscaling.minReplicas }}
+      maxReplicas: {{ .Values.autoscaling.maxReplicas }}
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+          - type: Pods
+            value: 2
+            periodSeconds: 30
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 60
+      metrics:
+      # Scale-up trigger: grow when average backlog per replica exceeds target
+      - type: External
+        external:
+          metric:
+            name: temporal_backlog_count_by_version
+            selector:
+              matchLabels: {}
+          target:
+            type: AverageValue
+            averageValue: {{ .Values.autoscaling.backlogTarget | quote }}
+      # Scale-down guard: do not shrink while slots are still well-utilized
+      - type: External
+        external:
+          metric:
+            name: temporal_slot_utilization
+            selector:
+              matchLabels: {}
+          target:
+            type: Value
+            value: {{ .Values.autoscaling.slotUtilizationTarget | quote }}

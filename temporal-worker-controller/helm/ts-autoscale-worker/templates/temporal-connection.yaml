@@ -1,0 +1,9 @@
+apiVersion: temporal.io/v1alpha1
+kind: TemporalConnection
+metadata:
+  name: temporal-cloud
+spec:
+  hostPort: {{ printf "%s:7233" (.Values.temporal.host | trimSuffix ":7233" | trimSuffix ":443") | quote }}
+  apiKeySecretRef:
+    name: temporal-api-key
+    key: api-key

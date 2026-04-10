@@ -1,0 +1,120 @@
+# kube-prometheus-stack values for the autoscaling cluster.
+# We run our own Grafana so disable the bundled one.
+grafana:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Pick up all ServiceMonitors regardless of release label
+    serviceMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelector: {}
+    serviceMonitorNamespaceSelector: {}
+
+    additionalScrapeConfigs:
+    - job_name: 'temporal-cloud'
+      scrape_interval: 60s
+      scrape_timeout: 30s
+      honor_timestamps: true
+      scheme: https
+      authorization:
+        type: Bearer
+        credentials_file: /etc/prometheus/temporal-cloud-api-key/api-key-metrics
+      static_configs:
+      - targets: ['metrics.temporal.io']
+      metrics_path: '/v1/metrics'
+      # Request the worker_version label for per-version breakdown.
+      params:
+        labels:
+          - worker_version
+
+    volumes:
+    - name: temporal-cloud-api-key
+      secret:
+        secretName: temporal-cloud-api-key
+
+    volumeMounts:
+    - name: temporal-cloud-api-key
+      mountPath: /etc/prometheus/temporal-cloud-api-key
+      readOnly: true
+
+# ─── Recording Rules ─────────────────────────────────────────────────────
+#
+# temporal_slot_utilization:
+#   Fraction of task slots in use, per worker deployment version.
+#   Computed from worker SDK metrics (temporal_worker_task_slots_used / _available).
+#   Used as a scale-down guard — HPA will not shrink while this stays above target.
+#
+# temporal_backlog_count_by_version:
+#   Approximate backlog count per worker version from Temporal Cloud v1 metrics.
+#   Used as a scale-up trigger — HPA adds replicas when pending tasks exceed target.
+#
+# The worker SDK emits temporal_worker_deployment_name and temporal_worker_build_id
+# as separate labels, so no label_replace is needed for slot utilization.
+#
+# For backlog, Temporal Cloud emits worker_version="{namespace}_{deployment}_{build_id}"
+# which is split via label_replace into the same label pair.
+
+additionalPrometheusRulesMap:
+  temporal-worker-scaling:
+    groups:
+      - name: temporal_worker_slots
+        interval: 10s
+        rules:
+          # Slot utilization ratio per worker version.
+          # Range: 0.0 (idle) to 1.0 (fully saturated).
+          # Uses worker SDK metrics — no label_replace needed as the SDK emits
+          # temporal_worker_deployment_name, temporal_worker_build_id, and worker_type natively.
+          - record: temporal_slot_utilization
+            expr: |
+              sum by (temporal_worker_deployment_name, temporal_worker_build_id, temporal_namespace, worker_type) (
+                temporal_worker_task_slots_used
+              )
+              /
+              clamp_min(
+                sum by (temporal_worker_deployment_name, temporal_worker_build_id, temporal_namespace, worker_type) (
+                  temporal_worker_task_slots_used
+                  +
+                  temporal_worker_task_slots_available
+                ),
+                1
+              )
+
+      - name: temporal_cloud_backlog
+        interval: 10s
+        rules:
+          # Approximate backlog count from Temporal Cloud.
+          # When worker_version is present, extract temporal_worker_deployment_name and
+          # temporal_worker_build_id for per-version HPA scaling.
+          # When worker_version is absent (no versioned workers registered), pass through
+          # the backlog by task_type/namespace/task_queue so the HPA still has a signal.
+          #
+          # Rule 1: versioned — split worker_version into deployment name + build ID
+          - record: temporal_backlog_count_by_version
+            expr: |
+              label_replace(
+                label_replace(
+                  sum by (worker_version, task_type, temporal_namespace, temporal_task_queue) (
+                    temporal_cloud_v1_approximate_backlog_count{worker_version=~".+_.+_.+"}
+                  ),
+                  "temporal_worker_deployment_name", "$1", "worker_version", "^(.+)_[^_]+$"
+                ),
+                "temporal_worker_build_id", "$1", "worker_version", ".*_([^_]+)$"
+              )
+          # Rule 2: unversioned fallback — no worker_version label present
+          - record: temporal_backlog_count_by_version
+            expr: |
+              sum by (task_type, temporal_namespace, temporal_task_queue) (
+                temporal_cloud_v1_approximate_backlog_count{worker_version=""}
+              )
+              or
+              sum by (task_type, temporal_namespace, temporal_task_queue) (
+                temporal_cloud_v1_approximate_backlog_count
+              ) unless count by (task_type, temporal_namespace, temporal_task_queue) (
+                temporal_cloud_v1_approximate_backlog_count{worker_version=~".+"}
+              )
+
+prometheus-node-exporter:
+  enabled: false
+
+alertmanager:
+  enabled: false
