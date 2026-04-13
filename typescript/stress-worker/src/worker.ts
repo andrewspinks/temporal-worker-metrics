@@ -43,7 +43,7 @@ async function main() {
     activities,
     taskQueue: config.taskQueue,
     // tuner: { tunerOptions: resourceBasedTunerOptions },
-    // maxConcurrentWorkflowTaskExecutions: 2,
+    maxConcurrentWorkflowTaskExecutions: 2,
   };
 
   // When the temporal-worker-controller injects deployment name and build ID,
