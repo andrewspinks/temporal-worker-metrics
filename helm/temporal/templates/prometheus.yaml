@@ -28,16 +28,6 @@ data:
           - source_labels: [__meta_kubernetes_pod_container_port_number]
             regex: "8079"
             action: keep
-          # inject the identity labels the WorkerResourceTemplate HPA selector expects.
-          # (The SDK metrics themselves never carry a build id — this is the propagation fix.)
-          - source_labels: [__meta_kubernetes_pod_label_temporal_io_build_id]
-            target_label: temporal_worker_build_id
-          - source_labels: [__meta_kubernetes_pod_label_temporal_io_deployment_name]
-            regex: (.+)
-            replacement: default_${1}
-            target_label: temporal_worker_deployment_name
-          - target_label: temporal_namespace
-            replacement: default
           # keep the pod name around for debugging
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
