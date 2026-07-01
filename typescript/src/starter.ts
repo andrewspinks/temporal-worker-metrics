@@ -8,18 +8,23 @@ async function main(): Promise<void> {
   const namespace = process.env.TEMPORAL_NAMESPACE ?? 'default';
   const taskQueue = process.env.TEMPORAL_TASK_QUEUE ?? 'metrics';
   const count = Number(process.env.STARTER_COUNT ?? 100);
+  // Set PAUSE_SECONDS to keep these workflows OPEN (until a `proceed` signal or this many seconds)
+  // so they span a worker-version rollout — for testing versioning. 0 = complete immediately.
+  const pauseSeconds = Number(process.env.PAUSE_SECONDS ?? 0);
 
   const connection = await Connection.connect({ address });
   const client = new Client({ connection, namespace });
 
-  console.log(`[starter] starting ${count} MetricsWorkflow executions on taskQueue=${taskQueue}`);
+  console.log(
+    `[starter] starting ${count} MetricsWorkflow executions on taskQueue=${taskQueue} pauseSeconds=${pauseSeconds}`
+  );
   await Promise.all(
     Array.from({ length: count }, (_, i) =>
       client.workflow
         .start('MetricsWorkflow', {
           taskQueue,
           workflowId: `metrics_ts_${randomUUID().slice(0, 8)}`,
-          args: [`req-${i}`],
+          args: [{ name: `req-${i}`, pauseSeconds }],
         })
         .catch((e) => console.error('[starter] start failed:', e))
     )
