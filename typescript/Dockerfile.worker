@@ -1,0 +1,19 @@
+ARG NODE_VERSION=20
+
+FROM node:${NODE_VERSION}-slim AS builder
+WORKDIR /app
+COPY package.json package-lock.json* tsconfig.json ./
+RUN npm ci
+COPY src ./src
+RUN npm run build
+
+# NOTE: must be a glibc image (Debian slim), NOT alpine/musl — the @temporalio/core-bridge
+# native addon ships glibc prebuilds and fails on musl with "__register_atfork: symbol not found".
+FROM node:${NODE_VERSION}-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev
+COPY --from=builder /app/dist ./dist
+COPY resources ./resources
+ENTRYPOINT ["node", "dist/worker.js"]

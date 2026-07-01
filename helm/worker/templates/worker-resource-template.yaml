@@ -84,13 +84,40 @@
 
 # --- OPTION 3: Memory-based (rarely right for Temporal workers) ---
 # Only appropriate if activities hold large per-task in-memory state.
-# Most workers have a fixed memory footprint regardless of load — prefer
-# backlog or CPU instead.
 #
+# apiVersion: temporal.io/v1alpha1
+# kind: WorkerResourceTemplate
+# metadata:
+#   name: worker-hpa-memory
+# spec:
+#   workerDeploymentRef:
+#     name: worker
+#   template:
+#     apiVersion: autoscaling/v2
+#     kind: HorizontalPodAutoscaler
+#     spec:
+#       scaleTargetRef: {}
+#       minReplicas: {{ .Values.autoscaling.minReplicas }}
+#       maxReplicas: {{ .Values.autoscaling.maxReplicas }}
+#       metrics:
+#         - type: Resource
+#           resource:
+#             name: memory
+#             target:
+#               type: Utilization
+#               averageUtilization: 80
+
+# --- OPTION 4: schedule_to_start latency (ACTIVE — the Temporal-recommended signal) ---
+# Per-version p95 schedule-to-start latency (ms) exposed via prometheus-adapter. The empty
+# selector.matchLabels:{} makes the controller inject temporal_worker_build_id /
+# temporal_worker_deployment_name / temporal_namespace, so each version's HPA reads only its own
+# latency. Requires prometheus-adapter + the recording rules in prometheus.yaml.
+# NOTE: schedule_to_start goes ABSENT when the queue is idle — see the default-to-zero recording
+# rule in prometheus.yaml, which is what lets this HPA scale back down.
 apiVersion: temporal.io/v1alpha1
 kind: WorkerResourceTemplate
 metadata:
-  name: worker-hpa-memory
+  name: worker-hpa-s2s
 spec:
   workerDeploymentRef:
     name: worker
@@ -102,12 +129,24 @@ spec:
       minReplicas: {{ .Values.autoscaling.minReplicas }}
       maxReplicas: {{ .Values.autoscaling.maxReplicas }}
       metrics:
-        - type: Resource
-          resource:
-            name: memory
+        - type: External
+          external:
+            metric:
+              name: temporal_activity_schedule_to_start_latency
+              selector:
+                matchLabels: {}
             target:
-              type: Utilization
-              averageUtilization: 80
+              type: Value
+              value: "100"          # p95 activity schedule-to-start target = 100ms
+        - type: External
+          external:
+            metric:
+              name: temporal_workflow_task_schedule_to_start_latency
+              selector:
+                matchLabels: {}
+            target:
+              type: Value
+              value: "100"          # p95 workflow-task schedule-to-start target = 100ms
       behavior:
         scaleDown:
           stabilizationWindowSeconds: {{ .Values.autoscaling.scaleDown.stabilizationWindowSeconds }}
@@ -117,3 +156,20 @@ spec:
             periodSeconds: {{ .Values.autoscaling.scaleDown.periodSeconds }}
         scaleUp:
           stabilizationWindowSeconds: {{ .Values.autoscaling.scaleUp.stabilizationWindowSeconds }}
+
+# --- OPTION 5: full customer config (4 metrics) — commented ---
+# Faithful 1:1 reproduction of the customer's HPA (adds the resource_slots_cpu/mem_usage gauges).
+# CAUTION: resource_slots_mem_usage typically sits well above a "30" target (it reflects host/
+# container memory %), which pegs replicas to max and masks the schedule_to_start scale-down
+# behaviour — that is why Option 4 (latency-only) is the active reproduction. resource_slots_*
+# carry no task_queue label; their per-version identity comes from pod-label relabeling.
+#
+#       metrics:
+#         - type: External
+#           external: { metric: { name: temporal_workflow_task_schedule_to_start_latency, selector: { matchLabels: {} } }, target: { type: Value, value: "100" } }
+#         - type: External
+#           external: { metric: { name: temporal_activity_schedule_to_start_latency, selector: { matchLabels: {} } }, target: { type: Value, value: "100" } }
+#         - type: External
+#           external: { metric: { name: temporal_resource_slots_cpu_usage, selector: { matchLabels: {} } }, target: { type: Value, value: "20" } }
+#         - type: External
+#           external: { metric: { name: temporal_resource_slots_mem_usage, selector: { matchLabels: {} } }, target: { type: Value, value: "30" } }

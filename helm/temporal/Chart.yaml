@@ -6,5 +6,5 @@ version: 0.1.0
 appVersion: "1.0"
 dependencies:
   - name: temporal-worker-controller
-    version: "0.26.0"
+    version: "0.27.0"
     repository: oci://docker.io/temporalio

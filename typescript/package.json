@@ -1,0 +1,21 @@
+{
+  "name": "temporal-worker-metrics-ts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript Temporal worker + starter for autoscaling metrics reproduction",
+  "scripts": {
+    "build": "tsc --build",
+    "worker": "node dist/worker.js",
+    "starter": "node dist/starter.js"
+  },
+  "dependencies": {
+    "@temporalio/activity": "1.18.1",
+    "@temporalio/client": "1.18.1",
+    "@temporalio/worker": "1.18.1",
+    "@temporalio/workflow": "1.18.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "@types/node": "^20.0.0"
+  }
+}

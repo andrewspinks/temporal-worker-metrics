@@ -1,6 +1,6 @@
 dependencies:
 - name: temporal-worker-controller
   repository: oci://docker.io/temporalio
-  version: 0.26.0
-digest: sha256:c83a322208022b2793f1dd2b3073c6dbeefdb3ea2eefebd82baa5b88f99c71d1
-generated: "2026-05-04T10:26:36.414716-07:00"
+  version: 0.27.0
+digest: sha256:f5ebe0015afdb65fb5c64a3f74fdb759bc212baec2e344ab640dda8b55c664dd
+generated: "2026-06-30T17:30:29.95933+10:00"

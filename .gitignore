@@ -1,9 +1,11 @@
-.terraform 
-.terraform.lock.hcl 
-terraform.tfstate 
+.terraform
+.terraform.lock.hcl
+terraform.tfstate
 terraform.tfstate.backup
 .idea*
 temporal-certs/
 api_key
 api_key_metrics
 charts/
+dist/
+node_modules/

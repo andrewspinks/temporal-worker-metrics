@@ -3,7 +3,12 @@ kind: WorkerDeployment
 metadata:
   name: worker
 spec:
+  {{- if not .Values.autoscaling.enabled }}
+  # When autoscaling is enabled we OMIT spec.replicas: the controller forces the managed
+  # Deployment's replicas to match WorkerDeployment.spec.replicas on every reconcile, which would
+  # fight the HPA. Omitting it lets the WorkerResourceTemplate HPA own the replica count.
   replicas: {{ .Values.replicas }}
+  {{- end }}
   rollout:
     strategy: Progressive
     steps:
@@ -16,8 +21,8 @@ spec:
     connectionRef:
       name: local
     temporalNamespace: default
-    {{- if .Values.buildID }}
-    unsafeCustomBuildID: {{ .Values.buildID }}
+    {{- if and .Values.buildID (ne (.Values.buildID | toString) "<no value>") }}
+    unsafeCustomBuildID: {{ .Values.buildID | quote }}
     {{- end }}
   template:
     spec:

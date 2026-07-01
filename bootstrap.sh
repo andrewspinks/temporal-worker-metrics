@@ -6,9 +6,10 @@ echo "🚀 Starting Temporal Worker Metrics Bootstrap"
 # Ask which language stack to deploy
 echo ""
 echo "Which worker stack would you like to deploy?"
-echo "  1) Go    (skaffold.yaml)"
-echo "  2) Java  (skaffold-java.yaml)"
-read -p "Choice [1/2]: " -n 1 -r LANG_CHOICE
+echo "  1) Go          (skaffold.yaml)"
+echo "  2) Java        (skaffold-java.yaml)"
+echo "  3) TypeScript  (skaffold-ts.yaml)"
+read -p "Choice [1/2/3]: " -n 1 -r LANG_CHOICE
 echo ""
 case "$LANG_CHOICE" in
     1|g|G)
@@ -19,8 +20,12 @@ case "$LANG_CHOICE" in
         SKAFFOLD_FILE="skaffold-java.yaml"
         LANG_LABEL="Java"
         ;;
+    3|t|T)
+        SKAFFOLD_FILE="skaffold-ts.yaml"
+        LANG_LABEL="TypeScript"
+        ;;
     *)
-        echo "❌ Invalid choice '$LANG_CHOICE'. Expected 1 or 2."
+        echo "❌ Invalid choice '$LANG_CHOICE'. Expected 1, 2, or 3."
         exit 1
         ;;
 esac
@@ -59,16 +64,26 @@ echo "✅ Kind cluster created"
 docker network connect kind kind-registry 2>/dev/null || true
 echo "✅ Registry connected to kind network"
 
+# Point each node's containerd at the pull-through registry via certs.d/hosts.toml.
+# (containerd v2 in kind v0.31+ no longer accepts inline registry.mirrors.)
+for node in $(kind get nodes); do
+    docker exec "$node" mkdir -p /etc/containerd/certs.d/docker.io
+    cat <<EOF | docker exec -i "$node" cp /dev/stdin /etc/containerd/certs.d/docker.io/hosts.toml
+[host."http://kind-registry:5000"]
+EOF
+done
+echo "✅ Registry mirror configured on cluster nodes"
+
 # Pre-pull helm charts if not cached
 mkdir -p charts
-[ -f charts/cert-manager-1.20.2.tgz ] || \
-    helm pull oci://quay.io/jetstack/charts/cert-manager --version 1.20.2 -d charts/
-[ -f charts/temporal-worker-controller-crds-0.26.0.tgz ] || \
-    helm pull oci://docker.io/temporalio/temporal-worker-controller-crds --version 0.26.0 -d charts/
+[ -f charts/cert-manager-1.20.3.tgz ] || \
+    helm pull oci://quay.io/jetstack/charts/cert-manager --version 1.20.3 -d charts/
+[ -f charts/temporal-worker-controller-crds-0.27.0.tgz ] || \
+    helm pull oci://docker.io/temporalio/temporal-worker-controller-crds --version 0.27.0 -d charts/
 
 # Install cert-manager
 echo "🔐 Installing cert-manager..."
-helm install cert-manager charts/cert-manager-1.20.2.tgz \
+helm install cert-manager charts/cert-manager-1.20.3.tgz \
     --namespace cert-manager \
     --create-namespace \
     --set crds.enabled=true \
@@ -78,7 +93,7 @@ echo "✅ cert-manager installed"
 # Install temporal-worker-controller CRDs
 echo "⚙️  Installing temporal-worker-controller CRDs..."
 helm install temporal-worker-controller-crds \
-    charts/temporal-worker-controller-crds-0.26.0.tgz \
+    charts/temporal-worker-controller-crds-0.27.0.tgz \
     --namespace default
 echo "✅ temporal-worker-controller CRDs installed"
 
@@ -114,8 +129,24 @@ echo "⏳ Waiting for Grafana to be ready..."
 kubectl rollout status deployment/grafana -n default --timeout=120s
 echo "✅ Grafana is ready"
 
+# Install prometheus-adapter so the WorkerResourceTemplate HPAs can read Temporal metrics
+# (schedule_to_start latency + resource_slots usage) via the external.metrics.k8s.io API.
+echo "📊 Installing prometheus-adapter (external metrics API)..."
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
+helm repo update prometheus-community >/dev/null 2>&1 || true
+helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+    --namespace default \
+    -f helm/prometheus-adapter-values.yaml \
+    --wait
+kubectl rollout status deployment/prometheus-adapter -n default --timeout=120s
+echo "✅ prometheus-adapter installed"
+
 # Deploy app with Skaffold (builds images, deploys temporal-worker-metrics chart)
-echo "⚙️  Deploying $LANG_LABEL worker with Skaffold ($SKAFFOLD_FILE)..."
+# BUILD_ID feeds the WorkerDeployment's unsafeCustomBuildID (consumed by skaffold's
+# setValueTemplates). Default to the git short SHA so each commit is a new worker
+# version; without it skaffold expands {{.BUILD_ID}} to "<no value>".
+export BUILD_ID="${BUILD_ID:-$(git rev-parse --short HEAD)}"
+echo "⚙️  Deploying $LANG_LABEL worker with Skaffold ($SKAFFOLD_FILE), buildID=$BUILD_ID..."
 skaffold run -f "$SKAFFOLD_FILE"
 echo "✅ Skaffold deployment complete"
 

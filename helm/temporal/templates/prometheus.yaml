@@ -4,11 +4,43 @@ metadata:
   name: prometheus-config
 data:
   prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    rule_files:
+      - /etc/prometheus/rules.yml
     scrape_configs:
-      - job_name: 'worker'
-        scrape_interval: 1s
-        static_configs:
-          - targets: ['worker:8079']
+      # Scrape each worker POD (not the Service) via Kubernetes SD so we can attach the
+      # worker-controller's per-version pod labels as metric labels. The controller runs one
+      # Deployment per Build ID; the static Service target could not distinguish versions.
+      - job_name: 'temporal-worker'
+        scrape_interval: 5s
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ['default']
+        relabel_configs:
+          # keep only worker pods (labeled by the controller) ...
+          - source_labels: [__meta_kubernetes_pod_label_temporal_io_deployment_name]
+            regex: .+
+            action: keep
+          # ... and only their :8079 metrics port (one target per pod)
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "8079"
+            action: keep
+          # inject the identity labels the WorkerResourceTemplate HPA selector expects.
+          # (The SDK metrics themselves never carry a build id — this is the propagation fix.)
+          - source_labels: [__meta_kubernetes_pod_label_temporal_io_build_id]
+            target_label: temporal_worker_build_id
+          - source_labels: [__meta_kubernetes_pod_label_temporal_io_deployment_name]
+            regex: (.+)
+            replacement: default_${1}
+            target_label: temporal_worker_deployment_name
+          - target_label: temporal_namespace
+            replacement: default
+          # keep the pod name around for debugging
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
       - job_name: 'temporal-cloud'
         scrape_interval: 60s
         scrape_timeout: 30s
@@ -20,6 +52,78 @@ data:
         static_configs:
           - targets: ['metrics.temporal.io']
         metrics_path: '/v1/metrics'
+  rules.yml: |
+    groups:
+      - name: temporal-autoscaling
+        rules:
+          # Per-version p95 schedule-to-start latency (milliseconds; Core emits ms, no _seconds suffix).
+          # schedule_to_start carries namespace/task_queue only (NO worker_type) — activity vs
+          # workflow-task is the metric NAME.
+          #
+          # THE STALENESS FIX. The naive form below goes ABSENT when the queue is idle (no task
+          # dispatches => no histogram samples), which makes the HPA show <unknown> and refuse to
+          # scale down:
+          #
+          #   histogram_quantile(0.95, sum by (le, <identity>, task_queue)(
+          #     rate(temporal_activity_schedule_to_start_latency_bucket[2m])))
+          #
+          # Instead we (a) keep the quantile only when there is recent traffic — `... and (rate(count)>0)`
+          # — which also avoids the NaN that histogram_quantile returns over an all-stale histogram, and
+          # (b) OR it with a zero-valued series derived from the always-present `temporal_worker_task_slots_used`
+          # gauge (emitted under the resource tuner, and carrying task_queue + the relabeled build id).
+          # Result: real p95 while busy, 0 (with the per-version labels intact) while idle => HPA scales to min.
+          - record: temporal:activity_s2s_p95_ms:by_version
+            expr: |
+              (
+                histogram_quantile(0.95, sum by (le, temporal_namespace, temporal_worker_deployment_name, temporal_worker_build_id, task_queue) (
+                  rate(temporal_activity_schedule_to_start_latency_bucket[2m])))
+                and
+                (sum by (temporal_namespace, temporal_worker_deployment_name, temporal_worker_build_id, task_queue) (
+                  rate(temporal_activity_schedule_to_start_latency_count[2m])) > 0)
+              )
+              or
+              (0 * sum by (temporal_namespace, temporal_worker_deployment_name, temporal_worker_build_id, task_queue) (
+                temporal_worker_task_slots_used{worker_type="ActivityWorker"}))
+          - record: temporal:wft_s2s_p95_ms:by_version
+            expr: |
+              (
+                histogram_quantile(0.95, sum by (le, temporal_namespace, temporal_worker_deployment_name, temporal_worker_build_id, task_queue) (
+                  rate(temporal_workflow_task_schedule_to_start_latency_bucket[2m])))
+                and
+                (sum by (temporal_namespace, temporal_worker_deployment_name, temporal_worker_build_id, task_queue) (
+                  rate(temporal_workflow_task_schedule_to_start_latency_count[2m])) > 0)
+              )
+              or
+              (0 * sum by (temporal_namespace, temporal_worker_deployment_name, temporal_worker_build_id, task_queue) (
+                temporal_worker_task_slots_used{worker_type="WorkflowWorker"}))
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus-pod-discovery
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "endpoints", "services", "nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus-pod-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus-pod-discovery
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: default
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -35,6 +139,7 @@ spec:
       labels:
         app: prometheus
     spec:
+      serviceAccountName: prometheus
       containers:
       - name: prometheus
         image: {{ .Values.prometheus.image }}:{{ .Values.prometheus.tag }}
@@ -47,6 +152,9 @@ spec:
         - name: config
           mountPath: /etc/prometheus/prometheus.yml
           subPath: prometheus.yml
+        - name: config
+          mountPath: /etc/prometheus/rules.yml
+          subPath: rules.yml
         - name: api-key
           mountPath: /etc/prometheus/api_key_metrics
           subPath: api_key

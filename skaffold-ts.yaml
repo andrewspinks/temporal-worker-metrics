@@ -1,0 +1,47 @@
+apiVersion: skaffold/v4beta11
+kind: Config
+metadata:
+  name: temporal-worker-metrics-ts
+
+build:
+  local:
+    push: false
+  tagPolicy:
+    gitCommit:
+      variant: AbbrevCommitSha
+  artifacts:
+    - image: worker-ts
+      context: typescript
+      docker:
+        dockerfile: Dockerfile.worker
+
+deploy:
+  helm:
+    releases:
+      - name: worker
+        chartPath: helm/worker
+        valuesFiles:
+          - helm/worker/values.yaml
+        setValueTemplates:
+          image: "{{.IMAGE_REPO_worker_ts}}"
+          tag: "{{.IMAGE_TAG_worker_ts}}"
+          buildID: "{{.BUILD_ID}}"
+
+profiles:
+  - name: starters
+    build:
+      artifacts:
+        - image: starter-ts
+          context: typescript
+          docker:
+            dockerfile: Dockerfile.starter
+    deploy:
+      helm:
+        releases:
+          - name: starter
+            chartPath: helm/starter
+            valuesFiles:
+              - helm/starter/values.yaml
+            setValueTemplates:
+              image: "{{.IMAGE_REPO_starter_ts}}"
+              tag: "{{.IMAGE_TAG_starter_ts}}"

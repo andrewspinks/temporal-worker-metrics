@@ -1,0 +1,17 @@
+ARG NODE_VERSION=20
+
+FROM node:${NODE_VERSION}-slim AS builder
+WORKDIR /app
+COPY package.json package-lock.json* tsconfig.json ./
+RUN npm ci
+COPY src ./src
+RUN npm run build
+
+# glibc image required (see Dockerfile.worker note re: @temporalio/core-bridge musl incompatibility)
+FROM node:${NODE_VERSION}-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev
+COPY --from=builder /app/dist ./dist
+ENTRYPOINT ["node", "dist/starter.js"]

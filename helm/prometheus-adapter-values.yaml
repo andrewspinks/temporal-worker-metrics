@@ -1,0 +1,31 @@
+# prometheus-adapter: bridges Prometheus series into the external.metrics.k8s.io API so the
+# WorkerResourceTemplate HPAs can scale on Temporal metrics.
+prometheus:
+  url: http://prometheus.default.svc
+  port: 9090
+
+# Reduce the relist interval so new build-id series appear quickly during a rollout.
+rules:
+  defaultRules:
+    create: false
+  external:
+    # --- schedule_to_start p95 (ms), per worker version (from recording rules) ---
+    - seriesQuery: '{__name__="temporal:activity_s2s_p95_ms:by_version"}'
+      resources: { namespaced: false }
+      name: { as: "temporal_activity_schedule_to_start_latency" }
+      metricsQuery: 'max(<<.Series>>{<<.LabelMatchers>>}) by (temporal_worker_build_id,temporal_worker_deployment_name,temporal_namespace,task_queue)'
+    - seriesQuery: '{__name__="temporal:wft_s2s_p95_ms:by_version"}'
+      resources: { namespaced: false }
+      name: { as: "temporal_workflow_task_schedule_to_start_latency" }
+      metricsQuery: 'max(<<.Series>>{<<.LabelMatchers>>}) by (temporal_worker_build_id,temporal_worker_deployment_name,temporal_namespace,task_queue)'
+    # --- resource-based tuner gauges (per pod; per-version via relabeled build id) ---
+    # NOTE: these SDK gauges carry only service_name natively; build_id/deployment/namespace are
+    # attached by Prometheus pod-label relabeling. They have no task_queue label.
+    - seriesQuery: 'temporal_resource_slots_cpu_usage'
+      resources: { namespaced: false }
+      name: { as: "temporal_resource_slots_cpu_usage" }
+      metricsQuery: 'max(<<.Series>>{<<.LabelMatchers>>}) by (temporal_worker_build_id,temporal_worker_deployment_name,temporal_namespace)'
+    - seriesQuery: 'temporal_resource_slots_mem_usage'
+      resources: { namespaced: false }
+      name: { as: "temporal_resource_slots_mem_usage" }
+      metricsQuery: 'max(<<.Series>>{<<.LabelMatchers>>}) by (temporal_worker_build_id,temporal_worker_deployment_name,temporal_namespace)'

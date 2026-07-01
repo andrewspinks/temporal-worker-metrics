@@ -7,6 +7,9 @@ buildID: ""
 terminationGracePeriodSeconds: 120
 
 autoscaling:
+  # When true, the WorkerDeployment omits spec.replicas so the WRT-managed HPA owns the replica
+  # count (otherwise the controller continually resets replicas and fights the HPA).
+  enabled: true
   minReplicas: 1
   maxReplicas: 5
   scaleDown:
