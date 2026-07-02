@@ -1,0 +1,18 @@
+{{- if .Values.autoscaling.enabled }}
+# Aggregate (task-queue-level) activity backlog, served to the HPA by the Datadog Cluster Agent's
+# external-metrics provider. The WorkerResourceTemplate HPA references this by
+# `datadogmetric@<namespace>:worker-activity-backlog`.
+#
+# NOTE: this is AGGREGATE, not per-build-id — the managed Datadog Temporal Cloud OpenMetrics
+# integration can't ingest the opt-in temporal_worker_build_id label, so every worker version's HPA
+# reads the same total backlog (transient over-provisioning during a rollout). `default_zero(...)`
+# keeps the metric present (returns 0) when the queue is idle so the HPA can scale down.
+# Confirm the exact metric name + tag keys in the Datadog metrics explorer and set
+# autoscaling.backlogDatadogQuery accordingly.
+apiVersion: datadoghq.com/v1alpha1
+kind: DatadogMetric
+metadata:
+  name: worker-activity-backlog
+spec:
+  query: {{ .Values.autoscaling.backlogDatadogQuery | quote }}
+{{- end }}

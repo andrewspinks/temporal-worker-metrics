@@ -31,18 +31,25 @@ case "$LANG_CHOICE" in
 esac
 echo "✅ Selected $LANG_LABEL stack ($SKAFFOLD_FILE)"
 echo ""
+source .env
 
-# Check if API key file exists
-API_KEY_FILE="temporal-certs/api_key_metrics"
-if [ ! -f "$API_KEY_FILE" ]; then
-    echo "❌ Error: API key file not found at $API_KEY_FILE"
-    echo "Please create the file with your Temporal Cloud API key"
-    exit 1
-fi
-
-# Read API key
-API_KEY=$(cat "$API_KEY_FILE")
-echo "✅ API key loaded from $API_KEY_FILE"
+# --- Temporal Cloud + Datadog configuration (required) ---
+# Metrics API key: Prometheus scrape of the Cloud OpenMetrics endpoint (observability).
+METRICS_KEY_FILE="temporal-certs/api_key_metrics"
+# Connection API key: workers + controller connect to the Cloud namespace (namespace-scoped key).
+CONN_KEY_FILE="temporal-certs/api_key_connection"
+for f in "$METRICS_KEY_FILE" "$CONN_KEY_FILE"; do
+    [ -f "$f" ] || { echo "❌ Missing $f (create it with the corresponding Temporal Cloud API key)"; exit 1; }
+done
+: "${TEMPORAL_CLOUD_ADDRESS:?Set TEMPORAL_CLOUD_ADDRESS to your regional endpoint, e.g. us-east-1.aws.api.temporal.io:7233}"
+: "${TEMPORAL_CLOUD_NAMESPACE:?Set TEMPORAL_CLOUD_NAMESPACE to your <namespace>.<account>}"
+: "${DD_API_KEY:?Set DD_API_KEY to your Datadog API key}"
+: "${DD_APP_KEY:?Set DD_APP_KEY to your Datadog application key}"
+DD_SITE="${DD_SITE:-datadoghq.com}"
+METRICS_KEY=$(cat "$METRICS_KEY_FILE")
+CONN_KEY=$(cat "$CONN_KEY_FILE")
+export TEMPORAL_CLOUD_ADDRESS TEMPORAL_CLOUD_NAMESPACE
+echo "✅ Cloud + Datadog config loaded (address=$TEMPORAL_CLOUD_ADDRESS namespace=$TEMPORAL_CLOUD_NAMESPACE site=$DD_SITE)"
 
 # Start local pull-through registry (persists across kind restarts)
 if ! docker inspect kind-registry &>/dev/null; then
@@ -97,29 +104,31 @@ helm install temporal-worker-controller-crds \
     --namespace default
 echo "✅ temporal-worker-controller CRDs installed"
 
-# Create Prometheus API key secret
-echo "🔑 Creating Prometheus API key secret..."
+# Create secrets: metrics key (Prometheus scrape) + connection key (worker/controller → Cloud)
+echo "🔑 Creating secrets..."
 kubectl create secret generic temporal-api-key \
-    --from-literal=api_key="$API_KEY" \
+    --from-literal=api_key="$METRICS_KEY" \
     --namespace default \
     --dry-run=client -o yaml | kubectl apply -f -
-echo "✅ Secret created"
+kubectl create secret generic temporal-cloud-api-key \
+    --from-literal=api-key="$CONN_KEY" \
+    --namespace default \
+    --dry-run=client -o yaml | kubectl apply -f -
+echo "✅ Secrets created"
 
 # Fetch helm chart dependencies (must be run from helm/temporal/)
 echo "📦 Fetching helm chart dependencies..."
 (cd helm/temporal && helm dependency build)
 echo "✅ Helm dependencies fetched"
 
-# Install infra chart (temporal, prometheus, grafana, temporal-worker-controller)
+# Install infra chart (Cloud connection, prometheus, grafana, temporal-worker-controller).
+# localDevServer.enabled defaults to false → creates a `cloud` Connection (no local dev server).
 echo "📦 Installing infra chart..."
 helm install temporal helm/temporal \
     --namespace default \
+    --set cloud.address="$TEMPORAL_CLOUD_ADDRESS" \
     --wait
 echo "✅ Infra chart installed"
-
-echo "⏳ Waiting for Temporal to be ready..."
-kubectl rollout status deployment/temporal -n default --timeout=120s
-echo "✅ Temporal is ready"
 
 echo "⏳ Waiting for Prometheus to be ready..."
 kubectl rollout status deployment/prometheus -n default --timeout=120s
@@ -129,17 +138,24 @@ echo "⏳ Waiting for Grafana to be ready..."
 kubectl rollout status deployment/grafana -n default --timeout=120s
 echo "✅ Grafana is ready"
 
-# Install prometheus-adapter so the WorkerResourceTemplate HPAs can read Temporal metrics
-# (schedule_to_start latency + resource_slots usage) via the external.metrics.k8s.io API.
-echo "📊 Installing prometheus-adapter (external metrics API)..."
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
-helm repo update prometheus-community >/dev/null 2>&1 || true
-helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
-    --namespace default \
-    -f helm/prometheus-adapter-values.yaml \
+# Install the Datadog Cluster Agent as the external.metrics.k8s.io provider so the
+# WorkerResourceTemplate HPA can scale on the Temporal Cloud approximate_backlog DatadogMetric.
+# NOTE: only ONE external-metrics provider per cluster — this REPLACES prometheus-adapter (the
+# schedule_to_start path). metricsProvider.useDatadogMetrics=true makes it read DatadogMetric CRs.
+echo "🐕 Installing Datadog Cluster Agent (external metrics provider)..."
+helm repo add datadog https://helm.datadoghq.com >/dev/null 2>&1 || true
+helm repo update datadog >/dev/null 2>&1 || true
+helm upgrade --install datadog datadog/datadog \
+    --namespace datadog --create-namespace \
+    --set datadog.apiKey="$DD_API_KEY" \
+    --set datadog.appKey="$DD_APP_KEY" \
+    --set datadog.site="$DD_SITE" \
+    --set clusterAgent.metricsProvider.enabled=true \
+    --set clusterAgent.metricsProvider.useDatadogMetrics=true \
+    --set agents.enabled=false \
     --wait
-kubectl rollout status deployment/prometheus-adapter -n default --timeout=120s
-echo "✅ prometheus-adapter installed"
+kubectl rollout status deployment/datadog-cluster-agent -n datadog --timeout=180s
+echo "✅ Datadog Cluster Agent installed (serving external.metrics.k8s.io)"
 
 # Deploy app with Skaffold (builds images, deploys temporal-worker-metrics chart)
 # BUILD_ID feeds the WorkerDeployment's unsafeCustomBuildID (consumed by skaffold's
@@ -165,7 +181,7 @@ echo ""
 echo "🌐 Access URLs:"
 echo "  - Grafana:    http://localhost:30030 (admin/admin)"
 echo "  - Prometheus: http://localhost:30090"
-echo "  - Temporal:   http://localhost:30233"
+echo "  - Temporal:   Temporal Cloud UI (workers connect to $TEMPORAL_CLOUD_ADDRESS)"
 echo ""
 
 # Ask user if they want to launch starters

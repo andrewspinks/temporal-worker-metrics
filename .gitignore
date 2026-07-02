@@ -9,3 +9,4 @@ api_key_metrics
 charts/
 dist/
 node_modules/
+.env

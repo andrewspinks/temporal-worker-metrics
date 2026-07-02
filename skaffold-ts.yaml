@@ -26,6 +26,8 @@ deploy:
           image: "{{.IMAGE_REPO_worker_ts}}"
           tag: "{{.IMAGE_TAG_worker_ts}}"
           buildID: "{{.BUILD_ID}}"
+          cloud.address: "{{.TEMPORAL_CLOUD_ADDRESS}}"
+          cloud.namespace: "{{.TEMPORAL_CLOUD_NAMESPACE}}"
 
 profiles:
   - name: starters
@@ -45,3 +47,5 @@ profiles:
             setValueTemplates:
               image: "{{.IMAGE_REPO_starter_ts}}"
               tag: "{{.IMAGE_TAG_starter_ts}}"
+              cloud.address: "{{.TEMPORAL_CLOUD_ADDRESS}}"
+              cloud.namespace: "{{.TEMPORAL_CLOUD_NAMESPACE}}"

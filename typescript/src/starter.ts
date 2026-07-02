@@ -12,7 +12,8 @@ async function main(): Promise<void> {
   // so they span a worker-version rollout — for testing versioning. 0 = complete immediately.
   const pauseSeconds = Number(process.env.PAUSE_SECONDS ?? 0);
 
-  const connection = await Connection.connect({ address });
+  const apiKey = process.env.TEMPORAL_CLIENT_API_KEY || undefined;
+  const connection = await Connection.connect({ address, apiKey, tls: apiKey ? true : undefined });
   const client = new Client({ connection, namespace });
 
   console.log(

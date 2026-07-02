@@ -1,3 +1,14 @@
+# Set localDevServer.enabled=true to run a local `temporal server start-dev` instead of connecting
+# to Temporal Cloud. When false (default), the chart creates a `cloud` Connection using an API key.
+localDevServer:
+  enabled: false
+
+cloud:
+  # Regional endpoint for API-key auth, e.g. us-east-1.aws.api.temporal.io:7233
+  address: ""
+  apiKeySecret: temporal-cloud-api-key
+  apiKeySecretKey: api-key
+
 prometheus:
   image: prom/prometheus
   tag: latest

@@ -18,6 +18,11 @@ spec:
         imagePullPolicy: IfNotPresent
         env:
         - name: TEMPORAL_ADDRESS
-          value: "temporal:7233"
+          value: {{ .Values.cloud.address | quote }}
         - name: TEMPORAL_NAMESPACE
-          value: "default"
+          value: {{ .Values.cloud.namespace | quote }}
+        - name: TEMPORAL_CLIENT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.cloud.apiKeySecret }}
+              key: {{ .Values.cloud.apiKeySecretKey }}

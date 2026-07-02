@@ -1,0 +1,9 @@
+[tools]
+just = "latest"
+kubectl = "latest"
+helm = "latest"
+kind = "latest"
+"aqua:temporalio/cli" = "latest"
+
+[env]
+_.file = ".env"

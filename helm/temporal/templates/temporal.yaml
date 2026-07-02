@@ -1,3 +1,5 @@
+{{- if .Values.localDevServer.enabled }}
+# --- Local dev server (set localDevServer.enabled=true to use instead of Temporal Cloud) ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,3 +48,17 @@ spec:
     name: ui
     nodePort: 30233
   type: NodePort
+{{- else }}
+# --- Temporal Cloud connection (API key). The controller uses this to manage versioning and the
+# worker pods inherit it. API-key auth requires the REGIONAL endpoint
+# (<region>.<provider>.api.temporal.io:7233); the namespace endpoint rejects API keys. ---
+apiVersion: temporal.io/v1alpha1
+kind: Connection
+metadata:
+  name: cloud
+spec:
+  hostPort: {{ required "cloud.address is required when localDevServer.enabled=false" .Values.cloud.address | quote }}
+  apiKeySecretRef:
+    name: {{ .Values.cloud.apiKeySecret }}
+    key: {{ .Values.cloud.apiKeySecretKey }}
+{{- end }}

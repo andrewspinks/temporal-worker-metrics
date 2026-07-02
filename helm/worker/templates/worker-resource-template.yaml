@@ -107,17 +107,16 @@
 #               type: Utilization
 #               averageUtilization: 80
 
-# --- OPTION 4: schedule_to_start latency (ACTIVE — the Temporal-recommended signal) ---
-# Per-version p95 schedule-to-start latency (ms) exposed via prometheus-adapter. The empty
-# selector.matchLabels:{} makes the controller inject temporal_worker_build_id /
-# temporal_worker_deployment_name / temporal_namespace, so each version's HPA reads only its own
-# latency. Requires prometheus-adapter + the recording rules in prometheus.yaml.
-# NOTE: schedule_to_start goes ABSENT when the queue is idle — see the default-to-zero recording
-# rule in prometheus.yaml, which is what lets this HPA scale back down.
+# --- OPTION 6: Temporal Cloud approximate_backlog via Datadog (ACTIVE) ---
+# Aggregate task-queue backlog served by the Datadog Cluster Agent external-metrics provider,
+# referenced through the DatadogMetric `worker-activity-backlog` (see datadogmetric.yaml).
+# No matchLabels: DatadogMetric-referenced metrics ignore the HPA selector, and this is AGGREGATE
+# (not per-build-id) — during a rollout each version's HPA reads the same total backlog.
+# Requires the Datadog Cluster Agent (metricsProvider + useDatadogMetrics), NOT prometheus-adapter.
 apiVersion: temporal.io/v1alpha1
 kind: WorkerResourceTemplate
 metadata:
-  name: worker-hpa-s2s
+  name: worker-hpa-backlog
 spec:
   workerDeploymentRef:
     name: worker
@@ -132,21 +131,10 @@ spec:
         - type: External
           external:
             metric:
-              name: temporal_activity_schedule_to_start_latency
-              selector:
-                matchLabels: {}
+              name: datadogmetric@{{ .Release.Namespace }}:worker-activity-backlog
             target:
-              type: Value
-              value: "100"          # p95 activity schedule-to-start target = 100ms
-        - type: External
-          external:
-            metric:
-              name: temporal_workflow_task_schedule_to_start_latency
-              selector:
-                matchLabels: {}
-            target:
-              type: Value
-              value: "100"          # p95 workflow-task schedule-to-start target = 100ms
+              type: AverageValue
+              averageValue: {{ .Values.autoscaling.backlogTargetPerReplica | quote }}
       behavior:
         scaleDown:
           stabilizationWindowSeconds: {{ .Values.autoscaling.scaleDown.stabilizationWindowSeconds }}
@@ -156,6 +144,31 @@ spec:
             periodSeconds: {{ .Values.autoscaling.scaleDown.periodSeconds }}
         scaleUp:
           stabilizationWindowSeconds: {{ .Values.autoscaling.scaleUp.stabilizationWindowSeconds }}
+
+# --- OPTION 4: schedule_to_start latency via prometheus-adapter (INACTIVE) ---
+# Mutually exclusive with Option 6: only one external.metrics.k8s.io provider can run per cluster
+# (Datadog Cluster Agent OR prometheus-adapter). Re-enable this + remove Option 6 to switch back to
+# the per-version schedule_to_start path (needs prometheus-adapter + the recording rules).
+#
+# apiVersion: temporal.io/v1alpha1
+# kind: WorkerResourceTemplate
+# metadata:
+#   name: worker-hpa-s2s
+# spec:
+#   workerDeploymentRef:
+#     name: worker
+#   template:
+#     apiVersion: autoscaling/v2
+#     kind: HorizontalPodAutoscaler
+#     spec:
+#       scaleTargetRef: {}
+#       minReplicas: 1
+#       maxReplicas: 5
+#       metrics:
+#         - type: External
+#           external: { metric: { name: temporal_activity_schedule_to_start_latency, selector: { matchLabels: {} } }, target: { type: Value, value: "100" } }
+#         - type: External
+#           external: { metric: { name: temporal_workflow_task_schedule_to_start_latency, selector: { matchLabels: {} } }, target: { type: Value, value: "100" } }
 
 # --- OPTION 5: full customer config (4 metrics) — commented ---
 # Faithful 1:1 reproduction of the customer's HPA (adds the resource_slots_cpu/mem_usage gauges).

@@ -2,3 +2,9 @@ image: starter
 tag: latest
 completions: 2
 parallelism: 2
+
+cloud:
+  address: ""        # <region>.<provider>.api.temporal.io:7233
+  namespace: ""      # <namespace>.<account>
+  apiKeySecret: temporal-cloud-api-key
+  apiKeySecretKey: api-key

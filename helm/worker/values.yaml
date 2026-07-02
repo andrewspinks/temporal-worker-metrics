@@ -4,6 +4,15 @@ replicas: 1
 port: 8079
 buildID: ""
 
+# Connection resource the WorkerDeployment attaches to (created by the temporal chart).
+# "cloud" = Temporal Cloud (API key); "local" = local dev server.
+connectionRef: cloud
+cloud:
+  address: ""        # <region>.<provider>.api.temporal.io:7233 (regional endpoint for API-key auth)
+  namespace: ""      # <namespace>.<account>
+  apiKeySecret: temporal-cloud-api-key
+  apiKeySecretKey: api-key
+
 terminationGracePeriodSeconds: 120
 
 autoscaling:
@@ -12,6 +21,11 @@ autoscaling:
   enabled: true
   minReplicas: 1
   maxReplicas: 5
+  # Aggregate task-queue backlog target per replica (Datadog approximate_backlog_count HPA).
+  backlogTargetPerReplica: "100"
+  # Datadog query backing the DatadogMetric the HPA scales on. Confirm the exact metric name and
+  # tag keys/values (temporal_namespace, task_type) in the Datadog metrics explorer.
+  backlogDatadogQuery: 'default_zero(sum:temporal_cloud.v1_approximate_backlog_count{task_type:activity})'
   scaleDown:
     stabilizationWindowSeconds: 120  # wait 2min of low load before scaling down
     maxPodsPerPeriod: 1              # remove at most 1 pod at a time

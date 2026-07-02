@@ -43,7 +43,10 @@ async function main(): Promise<void> {
     },
   });
 
-  const connection = await NativeConnection.connect({ address });
+  // Temporal Cloud with an API key: TLS is required and the key is sent as credentials.
+  // (Local dev server: no apiKey => plain connection.)
+  const apiKey = process.env.TEMPORAL_CLIENT_API_KEY || undefined;
+  const connection = await NativeConnection.connect({ address, apiKey, tls: apiKey ? true : undefined });
 
   const worker = await Worker.create({
     connection,
