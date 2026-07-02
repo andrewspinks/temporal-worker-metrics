@@ -138,11 +138,13 @@ echo "⏳ Waiting for Grafana to be ready..."
 kubectl rollout status deployment/grafana -n default --timeout=120s
 echo "✅ Grafana is ready"
 
-# Install the Datadog Cluster Agent as the external.metrics.k8s.io provider so the
-# WorkerResourceTemplate HPA can scale on the Temporal Cloud approximate_backlog DatadogMetric.
-# NOTE: only ONE external-metrics provider per cluster — this REPLACES prometheus-adapter (the
-# schedule_to_start path). metricsProvider.useDatadogMetrics=true makes it read DatadogMetric CRs.
-echo "🐕 Installing Datadog Cluster Agent (external metrics provider)..."
+# Install Datadog:
+#  - Cluster Agent = external.metrics.k8s.io provider (backlog HPA reads the DatadogMetric CR).
+#    Only ONE external-metrics provider per cluster — this REPLACES prometheus-adapter.
+#  - node Agent (DaemonSet) = scrapes the worker SDK metrics off :8079 via OpenMetrics
+#    autodiscovery (see the ad.datadoghq.com annotation on the worker pod) and ships them to Datadog.
+#    kubelet.tlsVerify=false is needed for the node Agent to talk to kind's kubelet.
+echo "🐕 Installing Datadog (Cluster Agent + node Agent)..."
 helm repo add datadog https://helm.datadoghq.com >/dev/null 2>&1 || true
 helm repo update datadog >/dev/null 2>&1 || true
 helm upgrade --install datadog datadog/datadog \
@@ -150,12 +152,13 @@ helm upgrade --install datadog datadog/datadog \
     --set datadog.apiKey="$DD_API_KEY" \
     --set datadog.appKey="$DD_APP_KEY" \
     --set datadog.site="$DD_SITE" \
+    --set datadog.kubelet.tlsVerify=false \
     --set clusterAgent.metricsProvider.enabled=true \
     --set clusterAgent.metricsProvider.useDatadogMetrics=true \
-    --set agents.enabled=false \
+    --set agents.enabled=true \
     --wait
 kubectl rollout status deployment/datadog-cluster-agent -n datadog --timeout=180s
-echo "✅ Datadog Cluster Agent installed (serving external.metrics.k8s.io)"
+echo "✅ Datadog installed (Cluster Agent external metrics + node Agent scraping SDK metrics)"
 
 # Deploy app with Skaffold (builds images, deploys temporal-worker-metrics chart)
 # BUILD_ID feeds the WorkerDeployment's unsafeCustomBuildID (consumed by skaffold's

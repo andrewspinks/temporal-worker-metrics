@@ -25,6 +25,22 @@ spec:
     unsafeCustomBuildID: {{ .Values.buildID | quote }}
     {{- end }}
   template:
+    metadata:
+      annotations:
+        # Datadog OpenMetrics autodiscovery: the node Agent scrapes this pod's worker SDK metrics
+        # endpoint (:8079) and ships them to Datadog as temporal_sdk.* (container name = "worker").
+        ad.datadoghq.com/worker.checks: |
+          {
+            "openmetrics": {
+              "instances": [
+                {
+                  "openmetrics_endpoint": "http://%%host%%:{{ .Values.port }}/metrics",
+                  "namespace": "temporal_sdk",
+                  "metrics": ["temporal.*"]
+                }
+              ]
+            }
+          }
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
