@@ -107,16 +107,20 @@
 #               type: Utilization
 #               averageUtilization: 80
 
-# --- OPTION 6: Temporal Cloud approximate_backlog via Datadog (ACTIVE) ---
-# Aggregate task-queue backlog served by the Datadog Cluster Agent external-metrics provider,
-# referenced through the DatadogMetric `worker-activity-backlog` (see datadogmetric.yaml).
-# No matchLabels: DatadogMetric-referenced metrics ignore the HPA selector, and this is AGGREGATE
-# (not per-build-id) — during a rollout each version's HPA reads the same total backlog.
-# Requires the Datadog Cluster Agent (metricsProvider + useDatadogMetrics), NOT prometheus-adapter.
+# --- OPTION 7: per-version schedule_to_start latency via Datadog inline metrics (ACTIVE) ---
+# Scales EACH Worker Deployment Version on its own avg schedule_to_start latency (ms).
+# selector.matchLabels:{} => the controller injects temporal_worker_build_id /
+# temporal_worker_deployment_name / temporal_namespace. Because these reference plain Datadog metric
+# names (NOT datadogmetric@...), the Cluster Agent (useDatadogMetrics=true) auto-generates a
+# per-version DatadogMetric (avg:<metric>{temporal_worker_build_id:<ver>,...}). The SDK metrics carry
+# build_id via globalTags, and the OpenMetrics scrape sends the histogram as a distribution so
+# avg: = mean ms. The injected label VALUES must equal the emitted globalTag values.
+# NOTE: the inline path CANNOT default-to-zero, so this scales UP on latency but does NOT scale down
+# at idle (the metric goes no-data) — the original schedule_to_start limitation, reproduced.
 apiVersion: temporal.io/v1alpha1
 kind: WorkerResourceTemplate
 metadata:
-  name: worker-hpa-backlog
+  name: worker-hpa-s2s
 spec:
   workerDeploymentRef:
     name: worker
@@ -131,10 +135,21 @@ spec:
         - type: External
           external:
             metric:
-              name: datadogmetric@{{ .Release.Namespace }}:worker-activity-backlog
+              name: temporal_sdk.temporal_activity_schedule_to_start_latency
+              selector:
+                matchLabels: {}
             target:
-              type: AverageValue
-              averageValue: {{ .Values.autoscaling.backlogTargetPerReplica | quote }}
+              type: Value
+              value: {{ .Values.autoscaling.scheduleToStartTargetMs | quote }}   # avg activity s2s target (ms)
+        - type: External
+          external:
+            metric:
+              name: temporal_sdk.temporal_workflow_task_schedule_to_start_latency
+              selector:
+                matchLabels: {}
+            target:
+              type: Value
+              value: {{ .Values.autoscaling.scheduleToStartTargetMs | quote }}   # avg workflow-task s2s target (ms)
       behavior:
         scaleDown:
           stabilizationWindowSeconds: {{ .Values.autoscaling.scaleDown.stabilizationWindowSeconds }}
@@ -144,6 +159,14 @@ spec:
             periodSeconds: {{ .Values.autoscaling.scaleDown.periodSeconds }}
         scaleUp:
           stabilizationWindowSeconds: {{ .Values.autoscaling.scaleUp.stabilizationWindowSeconds }}
+
+# --- OPTION 6: Temporal Cloud approximate_backlog via Datadog CRD (INACTIVE) ---
+# Aggregate (not per-build-id) backlog via the DatadogMetric CRD `worker-activity-backlog`
+# (datadogmetric.yaml). Re-enable this + remove Option 7 to scale on total task-queue backlog instead.
+#
+# metrics:
+#   - type: External
+#     external: { metric: { name: datadogmetric@default:worker-activity-backlog }, target: { type: AverageValue, averageValue: "10" } }
 
 # --- OPTION 4: schedule_to_start latency via prometheus-adapter (INACTIVE) ---
 # Mutually exclusive with Option 6: only one external.metrics.k8s.io provider can run per cluster

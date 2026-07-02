@@ -24,6 +24,8 @@ autoscaling:
   # Aggregate task-queue backlog target per replica (Datadog approximate_backlog_count HPA).
   # Low for the demo so a modest backlog triggers scale-up; raise for production.
   backlogTargetPerReplica: "10"
+  # Target average schedule_to_start latency (ms) for the per-version inline-metric HPA.
+  scheduleToStartTargetMs: "100"
   # Datadog query backing the DatadogMetric the HPA scales on. Scoped to the `metrics` task queue
   # (the raw Cloud labels are temporal_task_queue=metrics, task_type=Activity; Datadog lowercases tag
   # values). Confirm the exact metric name + tags in the Datadog metrics explorer once data flows.

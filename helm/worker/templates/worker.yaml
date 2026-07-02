@@ -36,7 +36,8 @@ spec:
                 {
                   "openmetrics_endpoint": "http://%%host%%:{{ .Values.port }}/metrics",
                   "namespace": "temporal_sdk",
-                  "metrics": ["temporal.*"]
+                  "metrics": ["temporal.*"],
+                  "histogram_buckets_as_distributions": true
                 }
               ]
             }
