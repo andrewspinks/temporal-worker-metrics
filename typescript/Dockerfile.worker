@@ -12,6 +12,10 @@ RUN npm run build
 FROM node:${NODE_VERSION}-slim
 WORKDIR /app
 ENV NODE_ENV=production
+# ca-certificates is required for TLS to Temporal Cloud: the Rust Core (NativeConnection) loads the
+# OS trust store, which slim images lack -> "NativeCertsNotFound". (Node-based clients bundle their own.)
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
