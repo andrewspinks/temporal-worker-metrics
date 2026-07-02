@@ -60,7 +60,10 @@ async function main(): Promise<void> {
         targetMemoryUsage: Number(process.env.TUNER_TARGET_MEM ?? 0.7),
       },
       workflowTaskSlotOptions: { minimumSlots: 2, maximumSlots: 1000 },
-      activityTaskSlotOptions: { minimumSlots: 1, maximumSlots: 1000 },
+      // DEMO: cap activity slots low so a single pod can't keep up under load and a task-queue
+      // backlog (temporal_cloud_v1_approximate_backlog_count) actually forms — that's what the
+      // Datadog backlog HPA scales on. Raise MAX_ACTIVITY_SLOTS (or remove the cap) in production.
+      activityTaskSlotOptions: { minimumSlots: 1, maximumSlots: Number(process.env.MAX_ACTIVITY_SLOTS ?? 5) },
     },
     ...(versioned
       ? {

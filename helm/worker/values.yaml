@@ -22,10 +22,12 @@ autoscaling:
   minReplicas: 1
   maxReplicas: 5
   # Aggregate task-queue backlog target per replica (Datadog approximate_backlog_count HPA).
-  backlogTargetPerReplica: "100"
-  # Datadog query backing the DatadogMetric the HPA scales on. Confirm the exact metric name and
-  # tag keys/values (temporal_namespace, task_type) in the Datadog metrics explorer.
-  backlogDatadogQuery: 'default_zero(sum:temporal_cloud.v1_approximate_backlog_count{task_type:activity})'
+  # Low for the demo so a modest backlog triggers scale-up; raise for production.
+  backlogTargetPerReplica: "10"
+  # Datadog query backing the DatadogMetric the HPA scales on. Scoped to the `metrics` task queue
+  # (the raw Cloud labels are temporal_task_queue=metrics, task_type=Activity; Datadog lowercases tag
+  # values). Confirm the exact metric name + tags in the Datadog metrics explorer once data flows.
+  backlogDatadogQuery: 'default_zero(sum:temporal.cloud.v1_approximate_backlog{temporal_task_queue:metrics,task_type:activity})'
   scaleDown:
     stabilizationWindowSeconds: 120  # wait 2min of low load before scaling down
     maxPodsPerPeriod: 1              # remove at most 1 pod at a time
